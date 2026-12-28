@@ -98,3 +98,7 @@ Configure your `claude_desktop_config.json` file:
 (You can find this file from Claude Desktop by going to settings > developer > edit config)
 
 Save and **restart Claude Desktop** to apply changes.
+
+## Docker and Hermes Agent
+
+See [docs/hermes-docker.md](docs/hermes-docker.md) (Italian).

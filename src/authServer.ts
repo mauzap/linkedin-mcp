@@ -52,7 +52,7 @@ app.get('/auth/linkedin/callback', async (req, res) => {
     const tokenData = await exchangeCodeForToken(code as string);
     const userInfo = await getUserInfo(tokenData.access_token);
     console.log(`Storing token for user: ${userInfo.sub}`);
-    storeTokenData(userInfo.sub, tokenData);
+    await storeTokenData(userInfo.sub, tokenData);
     res.send('Authentication successful! You can close this tab.');
   } catch (error) {
     console.error('OAuth callback error:', error);

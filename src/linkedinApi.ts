@@ -6,10 +6,10 @@ import { fileURLToPath } from 'url';
 import type { TokenResponse, UserInfoResponse, ShareResult } from './types.js';
 
 const config = loadConfig();
-// ensure tokenStore.json is loaded from project root regardless of cwd
+// default to tokenStore.json in the project root regardless of cwd
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const tokenFile = path.join(__dirname, '..', 'tokenStore.json');
+const tokenFile = process.env.TOKEN_FILE || path.join(__dirname, '..', 'tokenStore.json');
 
 let storedAccessToken: string | null = null;
 let storedUserId: string | null = null;
@@ -28,13 +28,13 @@ export async function loadTokenData(): Promise<void> {
     }
 }
 
-export function storeTokenData(userId: string, tokenData: TokenResponse) {
+export async function storeTokenData(userId: string, tokenData: TokenResponse): Promise<void> {
     storedUserId = userId;
     storedAccessToken = tokenData.access_token;
     storedRefreshToken = tokenData.refresh_token;
     storedExpiresAt = Date.now() + tokenData.expires_in * 1000;
     console.error(`Stored token for user URN: urn:li:person:${storedUserId}`);
-    fs.writeFile(
+    await fs.writeFile(
         tokenFile,
         JSON.stringify({
             userId,
@@ -42,10 +42,9 @@ export function storeTokenData(userId: string, tokenData: TokenResponse) {
             refreshToken: tokenData.refresh_token,
             expiresAt: storedExpiresAt
         }),
-        'utf-8'
-    )
-        .then(() => console.error(`Token saved to ${tokenFile}`))
-        .catch(err => console.error('Error saving token:', err));
+        { encoding: 'utf-8', mode: 0o600 }
+    );
+    console.error(`Token saved to ${tokenFile}`);
 }
 
 export { storedAccessToken, storedUserId };
@@ -159,7 +158,11 @@ export async function shareLink(
 }
 
 export async function refreshAccessToken(): Promise<void> {
-    if (!storedRefreshToken) throw new Error('No refresh token available');
+    if (!storedRefreshToken) {
+        throw new Error(
+            `LinkedIn login expired. Please visit http://localhost:${config.authPort}/auth/linkedin in your browser to sign in again.`
+        );
+    }
     const params = new URLSearchParams({
         grant_type: 'refresh_token',
         refresh_token: storedRefreshToken,
@@ -184,7 +187,7 @@ export async function refreshAccessToken(): Promise<void> {
             refreshToken: tokenData.refresh_token,
             expiresAt: storedExpiresAt
         }),
-        'utf-8'
+        { encoding: 'utf-8', mode: 0o600 }
     );
     console.error('Refreshed access token');
 }

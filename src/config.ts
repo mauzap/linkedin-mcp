@@ -8,6 +8,7 @@ export interface AppConfig {
   sessionSecret: string;
   authPort: number;
   httpPort: number;
+  stdioEnabled: boolean;
 }
 
 export function loadConfig(): AppConfig {
@@ -18,6 +19,8 @@ export function loadConfig(): AppConfig {
     sessionSecret: process.env.SESSION_SECRET,
     authPort: parseInt(process.env.AUTH_PORT || '8000', 10),
     httpPort: parseInt(process.env.HTTP_PORT || '8000', 10),
+    // MCP_TRANSPORT=http disables stdio, e.g. when running in a container
+    stdioEnabled: process.env.MCP_TRANSPORT !== 'http',
   };
 
   if (!config.linkedinClientId || !config.linkedinClientSecret || !config.linkedinRedirectUri || !config.sessionSecret) {

@@ -2,17 +2,15 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import express from 'express';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
-import { loadConfig } from './config.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { loadConfig, type AppConfig } from './config.js';
 import { storedAccessToken, storedUserId, sharePost, shareLink, loadTokenData } from './linkedinApi.js';
 import { z } from 'zod';
 
 console.error('▶ cwd:', process.cwd(), 'argv:', process.argv);
 
-async function main() {
-  console.error('Starting LinkedIn MCP Server...');
-  const config = loadConfig();
-  await loadTokenData(); // initialize stored credentials from file
-
+// An McpServer can only be bound to one transport, so each connection gets its own.
+function createServer(config: AppConfig): McpServer {
   const server = new McpServer(
     { name: 'linkedin-server', version: '1.0.0' },
     { capabilities: { tools: {} } }
@@ -93,25 +91,68 @@ async function main() {
     }
   );
 
-  const transport = new StdioServerTransport();
-  try {
-    await server.connect(transport);
-    console.error('LinkedIn MCP Server connected via stdio.');
-  } catch (e: any) {
-    console.error('Failed to connect MCP server:', e);
-    process.exit(1);
+  return server;
+}
+
+async function main() {
+  console.error('Starting LinkedIn MCP Server...');
+  const config = loadConfig();
+  await loadTokenData(); // initialize stored credentials from file
+
+  if (config.stdioEnabled) {
+    try {
+      await createServer(config).connect(new StdioServerTransport());
+      console.error('LinkedIn MCP Server connected via stdio.');
+    } catch (e: any) {
+      console.error('Failed to connect MCP server:', e);
+      process.exit(1);
+    }
   }
 
-  // HTTP+SSE transport for Claude Desktop
   const app = express();
   app.use(express.json());
+
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+
+  // Streamable HTTP transport (stateless), used by Hermes Agent
+  app.post('/mcp', async (req, res) => {
+    const server = createServer(config);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    res.on('close', () => {
+      void server.close();
+    });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } catch (error) {
+      console.error('MCP request error:', error);
+      if (!res.headersSent) {
+        res.status(500).json({
+          jsonrpc: '2.0',
+          error: { code: -32603, message: 'Internal server error' },
+          id: null,
+        });
+      }
+    }
+  });
+  app.all('/mcp', (_req, res) => {
+    res.status(405).set('Allow', 'POST').json({
+      jsonrpc: '2.0',
+      error: { code: -32000, message: 'Method not allowed' },
+      id: null,
+    });
+  });
+
+  // Legacy HTTP+SSE transport for Claude Desktop
   const transports: Record<string, SSEServerTransport> = {};
   app.get('/stream', async (req, res) => {
     const transport = new SSEServerTransport('/message', res);
     transports[transport.sessionId] = transport;
     res.on('close', () => delete transports[transport.sessionId]);
     // Connect MCP server (handles SSE handshake internally)
-    await server.connect(transport);
+    await createServer(config).connect(transport);
   });
   app.post('/message', async (req, res) => {
     const sessionId = req.query.sessionId as string;
@@ -124,7 +165,7 @@ async function main() {
     await transport.handlePostMessage(req as any, res as any, req.body);
   });
   app.listen(config.httpPort, () => {
-    console.error(`HTTP/SSE server listening on http://localhost:${config.httpPort}`);
+    console.error(`HTTP server listening on http://localhost:${config.httpPort}`);
   });
 } // close main()
 

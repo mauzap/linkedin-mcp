@@ -1,0 +1,6 @@
+.git
+.env
+tokenStore.json
+node_modules
+build
+docs

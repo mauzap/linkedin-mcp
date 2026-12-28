@@ -1,0 +1,44 @@
+name: linkedin-mcp
+
+services:
+  # LinkedIn login page: http://localhost:8000/auth/linkedin
+  auth:
+    build: .
+    image: linkedin-mcp
+    command: ["node", "build/authServer.js"]
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AUTH_PORT: "8000"
+      TOKEN_FILE: /data/tokenStore.json
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - linkedin-data:/data
+
+  # MCP endpoint for Hermes: http://linkedin-mcp:8001/mcp
+  # It has no authentication: do not publish this port.
+  mcp:
+    build: .
+    image: linkedin-mcp
+    container_name: linkedin-mcp
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MCP_TRANSPORT: http
+      AUTH_PORT: "8000"
+      HTTP_PORT: "8001"
+      TOKEN_FILE: /data/tokenStore.json
+    volumes:
+      - linkedin-data:/data
+    networks:
+      - hermes-net
+
+volumes:
+  linkedin-data:
+
+networks:
+  hermes-net:
+    name: hermes-net
